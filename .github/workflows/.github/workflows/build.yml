@@ -1,0 +1,39 @@
+name: build-alioth
+on: workflow_dispatch
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex libssl-dev libelf-dev zip python3 \
+            binutils-arm-linux-gnueabi
+      - name: get kernel
+        run: |
+          git clone --depth=1 -b alioth-s-oss \
+            https://github.com/MiCode/Xiaomi_Kernel_OpenSource.git kernel
+      - name: integrate sukisu
+        run: |
+          cd kernel
+          curl -LSs "https://git.zako.shirkneko.top:20004/shirkneko/SukiSU/raw/branch/main/kernel/setup.sh" | bash -s main
+      - name: config
+        run: |
+          cd kernel
+          DEF=$(find arch/arm64/configs -name '*alioth*defconfig' | head -n1 | sed 's|arch/arm64/configs/||')
+          echo "defconfig=$DEF" >> $GITHUB_ENV
+          scripts/config --file "arch/arm64/configs/$DEF" \
+            -e KPROBES -e KRETPROBES -e EXT4_FS -e HAVE_SYSCALL_TRACEPOINTS \
+            -e KSU -e KSU_HACK_ARM64_BRANCH_LINK -d KPM
+      - name: build
+        run: |
+          cd kernel
+          make O=out ARCH=arm64 CC=clang LD=ld.lld LLVM_IAS=1 \
+            CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- KCFLAGS=-Wno-error \
+            -j$(nproc) ${{ env.defconfig }} Image
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Image-alioth
+          path: kernel/out/arch/arm64/boot/Image
